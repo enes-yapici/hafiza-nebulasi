@@ -184,7 +184,19 @@
     return { correct: 0, wrong: 0, saved: 0, streak: 0, bestStreak: 0, noFlip: 0, elapsed: 0 };
   }
 
+  /* Sık çağrılır (her aksiyon/çevirme): yazımı birleştirip animasyon dışına ertele.
+     Sayfa gizlenince / kapanınca hemen yazılır. */
+  let persistT = 0;
   function persistSession() {
+    if (persistT) return;
+    persistT = setTimeout(flushSession, 600);
+  }
+  function flushSession() {
+    clearTimeout(persistT);
+    persistT = 0;
+    writeSession();
+  }
+  function writeSession() {
     const s = State.session;
     if (!s || !s.deck.length) { Store.remove('session'); return; }
     Store.set('session', {
@@ -196,6 +208,7 @@
   }
 
   function loadSession() {
+    if (persistT) flushSession();
     const raw = Store.get('session', null);
     try {
       if (!raw || !Array.isArray(raw.all) || !Array.isArray(raw.deck)) return null;
@@ -769,16 +782,21 @@
       if (REDUCED) { this.draw(0); return; }
       this.running = true;
       this.last = performance.now();
+      // Dokunmatik cihazlarda 30 fps yeterli (pil/ısı). Ara karelerde rAF istenmez,
+      // böylece ana thread her vsync'te uyanmaz. Masaüstünde tam hız.
+      const lite = !canHover();
       const loop = (now) => {
+        this.raf = 0;
         if (!this.running) return;
         const dt = Math.min(0.05, (now - this.last) / 1000); // sekme dönüşünde sıçrama yok
         this.last = now;
         this.draw(dt, now);
-        this.raf = requestAnimationFrame(loop);
+        if (lite) this.tmr = setTimeout(() => { this.tmr = 0; if (this.running) this.raf = requestAnimationFrame(loop); }, 18);
+        else this.raf = requestAnimationFrame(loop);
       };
       this.raf = requestAnimationFrame(loop);
     },
-    stop() { this.running = false; cancelAnimationFrame(this.raf); },
+    stop() { this.running = false; cancelAnimationFrame(this.raf); clearTimeout(this.tmr); this.raf = this.tmr = 0; },
     boost(ms) { this.boostUntil = performance.now() + ms; },
     draw(dt, now) {
       const ctx = this.ctx;
@@ -1100,6 +1118,7 @@
 
     /* --- Aksiyon (kilit + en fazla 1 kuyruk; Ö2) --- */
     actStart: 0,
+    revealNow: null, // aksiyon animasyonu sürerken sıradaki kartı anında hazırlar (sürükleme için)
     async act(type, opts) {
       opts = opts || {};
       if (State.view !== 'study' || this.viewBusy) return;
@@ -1107,12 +1126,13 @@
       if (!s || !s.deck.length) return;
       if (this.busy) {
         // Çift tık / tuş tekrarı kuyruğa girmez; yalnız ilk aksiyondan ≥250ms sonra gelen tek aksiyon
-        if (!opts.repeat && !this.queued && performance.now() - this.actStart >= CONFIG.QUEUE_MIN_GAP) this.queued = type;
+        if (!opts.repeat && !this.queued && performance.now() - this.actStart >= CONFIG.QUEUE_MIN_GAP) this.queued = { type: type, fromDrag: !!opts.fromDrag };
+        else if (opts.fromDrag) Anim.springBack(); // kuyruğa alınamayan swipe: kart yerine dönsün
         return;
       }
       this.busy = true;
       this.actStart = performance.now();
-      if (!opts.fromDrag) Drag.abort();
+      if (!opts.fromDrag || opts.queued) Drag.abort();
       Tilt.reset();
       let finished = false;
       try {
@@ -1156,22 +1176,29 @@
             revealed = true;
             g.to(shell, { scale: 1, opacity: 1, duration: 0.35, ease: CONFIG.EASE_OUT, clearProps: 'transform,opacity' });
           };
+          // Uçuş sürerken yeni kart sürüklenebilir (hızlı swipe kaybolmasın): girişi anında bitir
+          this.revealNow = ended ? null : () => {
+            revealed = true;
+            g.killTweensOf(shell);
+            g.set(shell, { x: 0, y: 0, rotation: 0, scale: 1, opacity: 1 });
+          };
           try {
             if (type === 'correct') await Anim.correct(clone, opts.fromDrag, reveal);
             else if (type === 'wrong') await Anim.wrong(clone, opts.fromDrag, reveal);
             else await Anim.save(clone, opts.fromDrag, reveal);
           } finally {
+            this.revealNow = null;
             reveal();
             clone.remove();
           }
           shell.style.willChange = '';
-          if (type === 'save') { this.updateSavedBadge(true); this.renderDrawerList(); }
+          if (type === 'save') { this.updateSavedBadge(true); if (this.drawerOpen) this.renderDrawerList(); }
         } else {
           // 2b) Animasyonsuz / reduced: kısa crossfade
           if (type === 'save') Anim.badgeHit();
           await Anim.quickOut();
           this.setOverlay(null, 0);
-          if (type === 'save') { this.updateSavedBadge(true); this.renderDrawerList(); }
+          if (type === 'save') { this.updateSavedBadge(true); if (this.drawerOpen) this.renderDrawerList(); }
           if (!ended) {
             this.resetFlip();
             this.setCardText(Deck.current(s));
@@ -1187,7 +1214,7 @@
       if (this.pendingExit) { this.queued = null; this.flushPendingExit(); return; }
       if (this.queued && State.view === 'study') {
         const q = this.queued; this.queued = null;
-        this.act(q);
+        this.act(q.type, { fromDrag: q.fromDrag, queued: true });
       } else this.queued = null;
     },
 
@@ -1617,8 +1644,11 @@
       try { UI.els.shell.releasePointerCapture(id); } catch (_) { /* yok say */ }
     },
     onDown(e) {
-      if (State.view !== 'study' || UI.busy || UI.viewBusy || this.down) return;
+      if (State.view !== 'study' || UI.viewBusy || this.down) return;
+      // Aksiyon animasyonu sürerken: yalnız sıradaki kart hazırsa ve kuyruk boşsa sürüklemeye izin ver
+      if (UI.busy && (!UI.revealNow || UI.queued)) return;
       if (e.button !== undefined && e.button !== 0) return;
+      if (UI.busy) UI.revealNow();
       this.stopMomentum();
       this.down = true; this.active = false; this.lock = null;
       this.id = e.pointerId;
@@ -1925,6 +1955,9 @@
     Tilt.init();
     Drag.init();
     Background.init();
+    // Ertelenmiş oturum kaydı kaybolmasın (mobilde sekme kapanması / arka plana alınma)
+    window.addEventListener('pagehide', () => { if (persistT) flushSession(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && persistT) flushSession(); });
 
     const onReduced = () => {
       REDUCED = !!(mqReduced && mqReduced.matches);

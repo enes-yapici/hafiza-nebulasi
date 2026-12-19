@@ -721,6 +721,20 @@ body[data-current-view="study"] .toasts { bottom: calc(var(--actionbar-h) + 16px
   .toggles { gap: 0 var(--s-4); }
 }
 
+/* Dokunmatik cihazlar: sürekli GPU/ana thread yükünü azalt (uzun oturumda ısınma → kasma) */
+@media (hover: none) and (pointer: coarse) {
+  /* Hareketli arka plan üstündeki backdrop blur her karede yeniden hesaplanıyordu */
+  .glass, .action, .toast, .backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .glass { background: rgba(15, 13, 36, .9); }
+  .toast { background: rgba(20, 17, 46, .97); }
+  .backdrop { background: rgba(4, 3, 10, .72); }
+  .action { background: linear-gradient(var(--c-bg), var(--c-bg)), rgba(12, 10, 30, .88); }
+  /* Radyal gradyan zaten yumuşak; 80px blur dev katmanda pahalı */
+  .blob { filter: none; opacity: .3; }
+  /* @property açısı her karede stil + boyama tetikliyordu; kenar sabit kalır */
+  .face::after { animation: none; --angle: 45deg; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aurora, .blob, .btn-glow::before, .progress-shine, .resume-dot, .empty-state svg, .stat-streak.is-hot .flame { animation: none !important; }
   .aurora { opacity: 1; }
