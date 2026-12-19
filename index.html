@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07060F">
+  <title>Hafıza Nebulası · Flash Card</title>
+  <script>
+    /* Açılış animasyonu öncesi titremeyi engelle; script.js yüklenmezse 3 sn sonra içerik yine görünür. */
+    document.documentElement.classList.add('intro-pending');
+    setTimeout(function () { document.documentElement.classList.remove('intro-pending'); }, 3000);
+    /* Fontlar render'ı bloklamasın: CSS'i sonradan ekle (asılı kalırsa sayfa yine çizilir). */
+    (function () {
+      var l = document.createElement('link');
+      l.rel = 'stylesheet';
+      l.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap';
+      document.head.appendChild(l);
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script async id="gsapScript" src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script async src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script defer src="script.js"></script>
+</head>
+<body>
+
+  <!-- ===== Arka plan ===== -->
+  <div class="bg" aria-hidden="true">
+    <div class="aurora">
+      <div class="blob blob-1"></div>
+      <div class="blob blob-2"></div>
+      <div class="blob blob-3"></div>
+    </div>
+    <canvas id="stars"></canvas>
+    <div class="grain"></div>
+  </div>
+  <div class="vignette" id="vignette" aria-hidden="true"></div>
+
+  <!-- ===== Üst bar ===== -->
+  <header class="app-header">
+    <button class="brand" type="button" id="brandBtn" aria-label="Hafıza Nebulası ana sayfa">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="gBrand" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#7C5CFF"/><stop offset="1" stop-color="#22D3EE"/>
+          </linearGradient>
+        </defs>
+        <rect x="5" y="8" width="18" height="13" rx="3.5" fill="none" stroke="url(#gBrand)" stroke-width="2" transform="rotate(-10 14 14)"/>
+        <rect x="9" y="11" width="18" height="13" rx="3.5" fill="url(#gBrand)" opacity=".9"/>
+        <circle cx="25" cy="7" r="1.6" fill="#FF4FD8"/>
+      </svg>
+      <span class="brand-text">Hafıza Nebulası</span>
+    </button>
+    <div class="header-actions">
+      <button class="icon-btn" type="button" id="helpBtn" aria-label="Klavye kısayolları (?)">
+        <span aria-hidden="true">?</span>
+      </button>
+      <button class="star-badge" type="button" id="savedBadge" aria-label="Kaydedilen kartlar" aria-haspopup="dialog" aria-controls="drawer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.75 5.58 6.16.9-4.46 4.34 1.05 6.13L12 16.86l-5.5 2.9 1.05-6.14L3.09 9.28l6.16-.9z"/></svg>
+        <span class="num" id="savedCount">0</span>
+        <span class="sr-only" id="savedCountLive" aria-live="polite"></span>
+      </button>
+    </div>
+  </header>
+
+  <main class="app-main">
+
+    <!-- ===== Oluştur ===== -->
+    <section class="view view-create is-active" data-view="create" aria-labelledby="heroTitle">
+      <div class="resume-banner glass" id="resumeBanner" hidden>
+        <span class="resume-dot" aria-hidden="true"></span>
+        <span class="resume-text" id="resumeText">Kaldığın yerden devam et</span>
+        <button class="btn btn-primary btn-sm" type="button" id="resumeBtn">Devam et</button>
+        <button class="icon-btn icon-btn-sm" type="button" id="resumeDismiss" aria-label="Yarım oturumu sil">×</button>
+      </div>
+
+      <div class="hero">
+        <h1 class="hero-title" id="heroTitle">Hafıza Nebulası</h1>
+        <p class="hero-sub" id="heroSub">Excel'den yapıştır, kartların uçuşsun.</p>
+      </div>
+
+      <div class="panel glass" id="createPanel">
+        <label class="field-label" for="dataInput">Kartların</label>
+        <textarea id="dataInput" class="data-input" rows="8" spellcheck="false" autocomplete="off"
+          placeholder="ephemeral&#9;geçici&#10;resilient&#9;dayanıklı&#10;(kelime ⇥ anlam — Excel'den 2 sütun yapıştır)"></textarea>
+
+        <div class="panel-meta">
+          <p class="parse-counter" id="parseCounter" aria-live="polite">
+            <span class="pc-num" id="pcCards">0</span> kart algılandı<span class="pc-skip" id="pcSkipWrap" hidden> · <span class="pc-num" id="pcSkipped">0</span> satır atlandı</span>
+          </p>
+          <div class="toggles">
+            <label class="switch">
+              <input type="checkbox" id="optShuffle" checked>
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              <span class="switch-label">Karıştır</span>
+            </label>
+            <label class="switch">
+              <input type="checkbox" id="optSwap">
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              <span class="switch-label">Ön/arka yüzü ters çevir</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="panel-actions">
+          <div class="sample-group">
+          <button class="btn btn-ghost" type="button" id="sampleBtn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/></svg>
+            Örnek Veri Yükle
+          </button>
+          <div class="pool-pick" role="group" aria-labelledby="poolLabel">
+            <span class="pool-label" id="poolLabel">Kelime havuzu</span>
+            <label class="pool-chip">
+              <input type="checkbox" id="poolB2" checked>
+              <span class="pool-box" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+              <span class="pool-name">B2</span>
+            </label>
+            <label class="pool-chip">
+              <input type="checkbox" id="poolC1" checked>
+              <span class="pool-box" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+              <span class="pool-name">C1</span>
+            </label>
+          </div>
+          </div>
+          <span class="magnet" data-magnet>
+            <button class="btn btn-primary btn-lg btn-glow" type="button" id="generateBtn">
+              Kartları Oluştur
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </button>
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Çalış ===== -->
+    <section class="view view-study" data-view="study" aria-label="Çalışma" hidden>
+      <div class="study-bar glass" id="studyBar">
+        <div class="progress" role="progressbar" aria-label="İlerleme" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress">
+          <div class="progress-fill" id="progressFill"><span class="progress-shine"></span></div>
+          <div class="progress-spark-track" id="progressSparkTrack" aria-hidden="true"><span class="progress-spark" id="progressSpark"></span></div>
+        </div>
+        <div class="study-stats">
+          <div class="stat stat-correct" title="Doğru">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+            <span class="num" id="cntCorrect">0</span><span class="stat-name">Doğru</span>
+          </div>
+          <div class="stat stat-wrong" title="Yanlış">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
+            <span class="num" id="cntWrong">0</span><span class="stat-name">Yanlış</span>
+          </div>
+          <div class="stat stat-left" title="Kalan">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="13" height="10" rx="2"/><path d="M8 19h11a1 1 0 0 0 1-1V10"/></svg>
+            <span class="num" id="cntLeft">0</span><span class="stat-name">Kalan</span>
+          </div>
+          <div class="stat stat-streak" id="streakStat" title="Seri">
+            <svg class="flame" viewBox="0 0 24 24" aria-hidden="true">
+              <defs>
+                <linearGradient id="gFlame" x1="0" y1="1" x2="0" y2="0">
+                  <stop offset="0" stop-color="#FF4FD8"/><stop offset=".55" stop-color="#FFC24B"/><stop offset="1" stop-color="#FFE9A8"/>
+                </linearGradient>
+              </defs>
+              <path fill="url(#gFlame)" d="M12 2.5c.6 3.1 4.9 5.6 4.9 10.6A4.9 4.9 0 0 1 12 18a4.9 4.9 0 0 1-4.9-4.9c0-2.2 1-3.6 2-4.6.1 1.4.8 2.5 1.9 2.9-.4-3.1.5-6.2 1-8.9z"/>
+              <path fill="#FFF6D6" opacity=".85" d="M12 11.2c.3 1.4 2.1 2.3 2.1 4.2A2.1 2.1 0 0 1 12 17.5a2.1 2.1 0 0 1-2.1-2.1c0-1.2.8-2 1.4-2.6.1.6.4 1 .8 1.1-.2-1 0-1.9-.1-2.7z"/>
+            </svg>
+            <span class="num" id="cntStreak">0</span><span class="stat-name">Seri</span>
+          </div>
+          <span class="sr-only" id="statsLive" aria-live="polite"></span>
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" id="exitBtn" aria-label="Çalışmadan çık (Esc)">Çık</button>
+      </div>
+
+      <div class="stage" id="stage">
+        <div class="deck" id="deck">
+          <div class="ghost" data-lvl="3" aria-hidden="true"></div>
+          <div class="ghost" data-lvl="2" aria-hidden="true"></div>
+          <div class="ghost" data-lvl="1" aria-hidden="true"></div>
+
+          <div class="card-shell" id="cardShell">
+            <div class="card-tilt" id="cardTilt">
+              <div class="card-lift" id="cardLift">
+                <div class="card" id="card" role="button" tabindex="0" aria-label="Kartı çevir">
+                  <div class="face front">
+                    <span class="face-tag">SORU</span>
+                    <div class="face-content"><p class="face-text" id="frontText"></p></div>
+                    <span class="face-hint" id="frontHint">Çevirmek için dokun / Boşluk</span>
+                    <span class="spot" aria-hidden="true"></span>
+                    <span class="sheen" aria-hidden="true"></span>
+                  </div>
+                  <div class="face back">
+                    <span class="face-tag">CEVAP</span>
+                    <div class="face-content"><p class="face-text" id="backText"></p></div>
+                    <span class="spot" aria-hidden="true"></span>
+                    <span class="sheen" aria-hidden="true"></span>
+                  </div>
+                </div>
+                <div class="swipe-overlay" id="swipeOverlay" aria-hidden="true">
+                  <span class="swipe-label" id="swipeLabel">DOĞRU</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <span class="sr-only" id="cardLive" aria-live="polite"></span>
+      </div>
+
+      <div class="study-actions" id="studyActions">
+        <button class="action action-wrong" type="button" id="btnWrong" aria-label="Yanlış bildim (Sol ok veya J)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
+          <span class="action-text">Yanlış</span>
+          <kbd class="kbd">←</kbd>
+        </button>
+        <button class="action action-save" type="button" id="btnSave" aria-label="Kaydet (Yukarı ok veya S)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.75 5.58 6.16.9-4.46 4.34 1.05 6.13L12 16.86l-5.5 2.9 1.05-6.14L3.09 9.28l6.16-.9z"/></svg>
+          <span class="action-text">Kaydet</span>
+          <kbd class="kbd">↑</kbd>
+        </button>
+        <button class="action action-correct" type="button" id="btnCorrect" aria-label="Doğru bildim (Sağ ok veya L)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          <span class="action-text">Doğru</span>
+          <kbd class="kbd">→</kbd>
+        </button>
+      </div>
+    </section>
+
+    <!-- ===== Özet ===== -->
+    <section class="view view-summary" data-view="summary" aria-labelledby="sumTitle" hidden>
+      <div class="summary glass">
+        <div class="ring-wrap">
+          <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
+            <defs>
+              <linearGradient id="gRing" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#7C5CFF"/><stop offset=".6" stop-color="#22D3EE"/><stop offset="1" stop-color="#2EE59D"/>
+              </linearGradient>
+            </defs>
+            <circle class="ring-track" cx="100" cy="100" r="86"/>
+            <circle class="ring-fill" id="ringFill" cx="100" cy="100" r="86"/>
+          </svg>
+          <div class="ring-center">
+            <span class="ring-pct"><span class="num" id="ringPct">0</span><small>%</small></span>
+            <span class="ring-cap">ilk seferde doğru</span>
+          </div>
+        </div>
+
+        <h2 class="sum-title" id="sumTitle">Harika iş!</h2>
+
+        <div class="sum-grid" id="sumGrid">
+          <div class="sum-box"><span class="num" id="sTotal">0</span><span class="sum-lbl">Toplam kart</span></div>
+          <div class="sum-box is-good"><span class="num" id="sFirst">0</span><span class="sum-lbl">İlk seferde doğru</span></div>
+          <div class="sum-box is-bad"><span class="num" id="sWrong">0</span><span class="sum-lbl">Toplam yanlış denemesi</span></div>
+          <div class="sum-box is-warn"><span class="num" id="sSaved">0</span><span class="sum-lbl">Kaydedilen</span></div>
+          <div class="sum-box is-hot"><span class="num" id="sStreak">0</span><span class="sum-lbl">En uzun seri</span></div>
+          <div class="sum-box"><span class="num" id="sTime">00:00</span><span class="sum-lbl">Süre</span></div>
+        </div>
+        <p class="sum-note" id="sumNote" hidden></p>
+
+        <div class="hardest" id="hardestWrap" hidden>
+          <h3 class="hardest-title">En çok zorlandıkların</h3>
+          <ol class="hardest-list" id="hardestList"></ol>
+        </div>
+
+        <div class="sum-actions">
+          <button class="btn btn-primary" type="button" id="againBtn">Tekrar Çalış</button>
+          <button class="btn btn-danger-soft" type="button" id="wrongOnlyBtn">Sadece Yanlışları Çalış</button>
+          <button class="btn btn-warn-soft" type="button" id="savedOnlyBtn">Kaydedilenleri Çalış</button>
+          <button class="btn btn-ghost" type="button" id="newDeckBtn">Yeni Deste</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== Kaydedilenler çekmecesi ===== -->
+  <div class="backdrop" id="drawerBackdrop" hidden></div>
+  <aside class="drawer glass" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+    <div class="drawer-head">
+      <span class="drawer-grip" aria-hidden="true"></span>
+      <h2 class="drawer-title" id="drawerTitle">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.75 5.58 6.16.9-4.46 4.34 1.05 6.13L12 16.86l-5.5 2.9 1.05-6.14L3.09 9.28l6.16-.9z"/></svg>
+        Kaydedilenler <span class="drawer-count num" id="drawerCount">0</span>
+      </h2>
+      <button class="icon-btn" type="button" id="drawerClose" aria-label="Kapat">×</button>
+    </div>
+    <ul class="saved-list" id="savedList"></ul>
+    <div class="empty-state" id="savedEmpty">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <path d="M60 14l13.8 28 30.9 4.5-22.35 21.8 5.27 30.75L60 84.5 32.38 99.05l5.27-30.75L15.3 46.5l30.9-4.5z"/>
+        <circle cx="20" cy="22" r="2"/><circle cx="102" cy="18" r="1.5"/><circle cx="104" cy="96" r="2.2"/>
+      </svg>
+      <p>Henüz kart kaydedilmedi.</p>
+    </div>
+    <div class="drawer-actions">
+      <button class="btn btn-primary" type="button" id="studySavedBtn">Kaydedilenlerle Çalış</button>
+      <button class="btn btn-ghost" type="button" id="copySavedBtn">Panoya Kopyala</button>
+      <button class="btn btn-danger-soft" type="button" id="clearSavedBtn">Tümünü Temizle</button>
+    </div>
+  </aside>
+
+  <!-- ===== Yardım modali ===== -->
+  <div class="backdrop" id="helpBackdrop" hidden></div>
+  <div class="modal glass" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle" hidden>
+    <div class="modal-head">
+      <h2 id="helpTitle">Klavye kısayolları</h2>
+      <button class="icon-btn" type="button" id="helpClose" aria-label="Kapat">×</button>
+    </div>
+    <dl class="shortcuts">
+      <div><dt><kbd class="kbd">Boşluk</kbd><kbd class="kbd">Enter</kbd></dt><dd>Kartı çevir</dd></div>
+      <div><dt><kbd class="kbd">→</kbd><kbd class="kbd">L</kbd></dt><dd>Doğru bildim</dd></div>
+      <div><dt><kbd class="kbd">←</kbd><kbd class="kbd">J</kbd></dt><dd>Yanlış bildim</dd></div>
+      <div><dt><kbd class="kbd">↑</kbd><kbd class="kbd">S</kbd></dt><dd>Kaydet</dd></div>
+      <div><dt><kbd class="kbd">Esc</kbd></dt><dd>Paneli kapat / çalışmadan çık</dd></div>
+      <div><dt><kbd class="kbd">?</kbd></dt><dd>Bu pencere</dd></div>
+    </dl>
+    <p class="modal-note">Dokunmatikte kartı sağa (doğru), sola (yanlış) veya yukarı (kaydet) kaydırabilirsin.</p>
+  </div>
+
+  <!-- ===== Katmanlar ===== -->
+  <div class="streak-pop" id="streakPop" aria-live="polite" hidden></div>
+  <div id="fx-layer" aria-hidden="true"></div>
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+</body>
+</html>
